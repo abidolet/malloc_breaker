@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    container: &image fedora:43
+    steps:
+      - name: Install dependencies
+        run: dnf -y install gcc make valgrind git libxml2
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build
+        run: make
+
+      - name: Test
+        run: make test
+
+  lint:
+    runs-on: ubuntu-latest
+    container: *image
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA: 914e7df21a07ef503a81201c76d2b11c789d3fca # v1.7.12
+    steps:
+      - name: Install dependencies
+        run: dnf -y install ShellCheck curl tar gzip git
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: ShellCheck
+        run: shellcheck malloc-breaker tests/run.sh
+
+      - name: Install actionlint
+        run: >-
+          curl -fsSL
+          "https://raw.githubusercontent.com/rhysd/actionlint/${ACTIONLINT_SHA}/scripts/download-actionlint.bash"
+          | bash -s -- "$ACTIONLINT_VERSION"
+
+      - name: actionlint
+        run: ./actionlint -color .github/workflows/*.yml
+
+  conventions:
+    runs-on: ubuntu-latest
+    container: *image
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Install dependencies
+        run: dnf -y install git nodejs npm
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Mark workspace as safe
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install commitlint
+        run: >-
+          npm install --no-save --no-package-lock
+          @commitlint/cli@21.2.4
+          @commitlint/config-conventional@21.2.4
+
+      - name: Lint commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: npx --no-install commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+
+      - name: Lint PR title
+        uses: amannn/action-semantic-pull-request@2252a14e810aa9b85c2d560bd7070c802206ecf6 # v6.1.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

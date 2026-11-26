@@ -1,5 +1,3 @@
 libmalloc_breaker.so
 *.o
 tests/build/
-logs/
-*.log
